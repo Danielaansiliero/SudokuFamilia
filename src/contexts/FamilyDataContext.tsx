@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { dataProvider } from '../services';
 import {
   cacheMessages,
@@ -38,17 +38,51 @@ export function FamilyDataProvider({
   const { player } = useAuth();
   const [scores, setScores] = useState<ScoreEntry[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const lastSeenCountRef = useRef(0);
-  const activeTabRef = useRef(activeTab);
+  // Instante da última mensagem vista, guardado por jogador: não zera ao reabrir o app
+  const seenKey = player ? `sudoku-familia-chat-seen-${player.id}` : '';
+  const [lastSeenAt, setLastSeenAt] = useState('');
 
   useEffect(() => {
-    activeTabRef.current = activeTab;
-    if (activeTab === 'chat') {
-      lastSeenCountRef.current = messages.length;
-      setUnreadCount(0);
-    }
-  }, [activeTab, messages.length]);
+    setLastSeenAt(seenKey ? localStorage.getItem(seenKey) ?? '' : '');
+  }, [seenKey]);
+
+  const newestAt = messages.length ? messages[messages.length - 1].createdAt : '';
+
+  const markSeen = useCallback(
+    (at: string) => {
+      if (!seenKey || !at) return;
+      setLastSeenAt((prev) => (at > prev ? at : prev));
+      const prev = localStorage.getItem(seenKey) ?? '';
+      if (at > prev) localStorage.setItem(seenKey, at);
+    },
+    [seenKey]
+  );
+
+  // Na primeira vez (sem marca salva) o histórico existente conta como lido
+  useEffect(() => {
+    if (!seenKey || !newestAt) return;
+    if (!localStorage.getItem(seenKey)) markSeen(newestAt);
+  }, [seenKey, newestAt, markSeen]);
+
+  // Com o chat aberto, tudo que chega é considerado lido
+  useEffect(() => {
+    if (activeTab === 'chat') markSeen(newestAt);
+  }, [activeTab, newestAt, markSeen]);
+
+  const unreadCount = useMemo(() => {
+    if (!player || !lastSeenAt) return 0;
+    return messages.filter((m) => m.playerId !== player.id && m.createdAt > lastSeenAt).length;
+  }, [messages, lastSeenAt, player]);
+
+  // Número também no ícone do app instalado (quando o navegador suporta)
+  useEffect(() => {
+    const nav = navigator as Navigator & {
+      setAppBadge?: (n?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (unreadCount > 0) void nav.setAppBadge?.(unreadCount).catch(() => undefined);
+    else void nav.clearAppBadge?.().catch(() => undefined);
+  }, [unreadCount]);
 
   const loadScores = useCallback(async () => {
     if (!player) {
@@ -68,8 +102,6 @@ export function FamilyDataProvider({
   const loadMessages = useCallback(async () => {
     if (!player) {
       setMessages([]);
-      setUnreadCount(0);
-      lastSeenCountRef.current = 0;
       return;
     }
     let list: ChatMessage[];
@@ -81,14 +113,6 @@ export function FamilyDataProvider({
       list = readCachedMessages(player.familyId);
     }
     setMessages(list);
-    if (activeTabRef.current === 'chat') {
-      lastSeenCountRef.current = list.length;
-      setUnreadCount(0);
-    } else if (lastSeenCountRef.current === 0) {
-      lastSeenCountRef.current = list.length;
-    } else if (list.length > lastSeenCountRef.current) {
-      setUnreadCount(list.length - lastSeenCountRef.current);
-    }
   }, [player]);
 
   const flushPending = useCallback(async () => {
@@ -136,9 +160,8 @@ export function FamilyDataProvider({
   }, [player, refreshAll, loadMessages, loadScores]);
 
   const markChatRead = useCallback(() => {
-    lastSeenCountRef.current = messages.length;
-    setUnreadCount(0);
-  }, [messages.length]);
+    markSeen(newestAt);
+  }, [markSeen, newestAt]);
 
   const submitScore: FamilyDataContextValue['submitScore'] = async (score) => {
     if (!player) return null;

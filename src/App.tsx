@@ -126,7 +126,11 @@ function AppContent({
           >
             <MessageCircle size={20} />
             <span>Chat</span>
-            {unreadCount > 0 && <span className="nav-badge">{unreadCount}</span>}
+            {unreadCount > 0 && (
+              <span className="nav-badge" aria-label={`${unreadCount} mensagens não lidas`}>
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
