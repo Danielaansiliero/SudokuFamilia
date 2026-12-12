@@ -54,6 +54,9 @@ export interface DataProvider {
   getMessages(familyId: string): Promise<ChatMessage[]>;
   sendMessage(input: NewChatMessageInput): Promise<ChatMessage>;
   toggleReaction(messageId: string, playerId: string, emoji: string): Promise<void>;
+  /** Remoto: confirma que o token de sessão ainda vale. */
+  validateSession?(): Promise<boolean>;
+  logout?(): Promise<void>;
   subscribeFamily(familyId: string, callbacks: FamilyRealtimeCallbacks): () => void;
 }
 

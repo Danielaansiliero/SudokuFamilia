@@ -5,6 +5,7 @@ import { NumberPad } from '../components/NumberPad';
 import { WinModal } from '../components/WinModal';
 import { useAuth } from '../contexts/AuthContext';
 import { useFamilyData } from '../contexts/FamilyDataContext';
+import { dataProvider } from '../services';
 import { calculateScore } from '../engine/scoring';
 import {
   clearPeerNotes,
@@ -167,7 +168,7 @@ export function PlayPage({ isActive, onGoToRanking }: PlayPageProps) {
 
       if (!isDuplicateDaily) {
         try {
-          await submitScore({
+          const saved = await submitScore({
             mode: wonState.mode,
             difficulty: wonState.difficulty,
             dailyDate: wonState.dailyDate,
@@ -176,6 +177,9 @@ export function PlayPage({ isActive, onGoToRanking }: PlayPageProps) {
             hintsUsed: wonState.hintsUsed,
             points: pts,
           });
+          if (!saved && dataProvider.isRemote) {
+            showToast('Sem internet: sua pontuação será enviada quando a conexão voltar.');
+          }
         } catch {
           showToast('Não foi possível enviar sua pontuação ao ranking agora.');
         }

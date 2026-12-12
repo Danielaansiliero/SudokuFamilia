@@ -49,7 +49,11 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,webmanifest}'],
+          cleanupOutdatedCaches: true,
+          navigateFallback: `${base}index.html`,
+          // Chamadas ao Supabase nunca são cacheadas pelo service worker
+          navigateFallbackDenylist: [/^\/rest\//, /^\/auth\//],
         },
       }),
     ],

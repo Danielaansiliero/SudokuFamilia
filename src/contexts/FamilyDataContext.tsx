@@ -1,5 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { dataProvider } from '../services';
+import {
+  cacheMessages,
+  cacheScores,
+  enqueueScore,
+  isNetworkError,
+  readCachedMessages,
+  readCachedScores,
+  readPendingScores,
+  writePendingScores,
+} from '../services/offline';
 import type { ChatMessage, ScoreEntry } from '../types';
 import { useAuth } from './AuthContext';
 
@@ -45,8 +55,14 @@ export function FamilyDataProvider({
       setScores([]);
       return;
     }
-    const list = await dataProvider.getScores(player.familyId);
-    setScores(list);
+    try {
+      const list = await dataProvider.getScores(player.familyId);
+      setScores(list);
+      cacheScores(player.familyId, list);
+    } catch (err) {
+      if (!isNetworkError(err)) throw err;
+      setScores((prev) => (prev.length ? prev : readCachedScores(player.familyId)));
+    }
   }, [player]);
 
   const loadMessages = useCallback(async () => {
@@ -56,7 +72,14 @@ export function FamilyDataProvider({
       lastSeenCountRef.current = 0;
       return;
     }
-    const list = await dataProvider.getMessages(player.familyId);
+    let list: ChatMessage[];
+    try {
+      list = await dataProvider.getMessages(player.familyId);
+      cacheMessages(player.familyId, list);
+    } catch (err) {
+      if (!isNetworkError(err)) throw err;
+      list = readCachedMessages(player.familyId);
+    }
     setMessages(list);
     if (activeTabRef.current === 'chat') {
       lastSeenCountRef.current = list.length;
@@ -68,9 +91,34 @@ export function FamilyDataProvider({
     }
   }, [player]);
 
+  const flushPending = useCallback(async () => {
+    if (!player) return;
+    const queue = readPendingScores();
+    const mine = queue.filter((q) => q.playerId === player.id);
+    if (mine.length === 0) return;
+    const rest = queue.filter((q) => q.playerId !== player.id);
+    const failed: typeof queue = [];
+    for (const item of mine) {
+      try {
+        await dataProvider.submitScore(item);
+      } catch (err) {
+        if (isNetworkError(err)) failed.push(item);
+        // erro definitivo (ex.: regra do banco): descarta para não repetir para sempre
+      }
+    }
+    writePendingScores([...rest, ...failed]);
+  }, [player]);
+
   const refreshAll = useCallback(async () => {
-    await Promise.all([loadScores(), loadMessages()]);
-  }, [loadScores, loadMessages]);
+    await flushPending().catch(() => undefined);
+    await Promise.all([loadScores(), loadMessages()]).catch(() => undefined);
+  }, [flushPending, loadScores, loadMessages]);
+
+  useEffect(() => {
+    const onOnline = () => void refreshAll();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [refreshAll]);
 
   useEffect(() => {
     void refreshAll();
@@ -94,15 +142,22 @@ export function FamilyDataProvider({
 
   const submitScore: FamilyDataContextValue['submitScore'] = async (score) => {
     if (!player) return null;
-    const saved = await dataProvider.submitScore({
+    const full = {
       ...score,
       familyId: player.familyId,
       playerId: player.id,
       playerNickname: player.nickname,
       playerAvatar: player.avatar,
-    });
-    await loadScores();
-    return saved;
+    };
+    try {
+      const saved = await dataProvider.submitScore(full);
+      await loadScores();
+      return saved;
+    } catch (err) {
+      if (!isNetworkError(err)) throw err;
+      enqueueScore(full); // sem internet: guarda e envia quando voltar
+      return null;
+    }
   };
 
   const sendChatMessage = async (text: string, kind: 'text' | 'achievement' = 'text') => {

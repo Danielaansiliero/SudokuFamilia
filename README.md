@@ -22,7 +22,7 @@ Sem configuração extra, o app inicia no **Modo Local** (dados salvos no `local
 
 ---
 
-## Como sincronizar entre celulares gratuitamente (Supabase + GitHub Pages)
+## Como sincronizar entre celulares gratuitamente (Supabase + Netlify)
 
 ### 1. Configurar o Supabase (plano gratuito)
 1. Crie uma conta gratuita em [supabase.com](https://supabase.com) e crie um novo projeto.
@@ -36,14 +36,14 @@ Sem configuração extra, o app inicia no **Modo Local** (dados salvos no `local
    VITE_SUPABASE_ANON_KEY=sua-chave-anon
    ```
 
-### 2. Publicar de graça no GitHub Pages
+### 2. Publicar de graça no Netlify
 1. Suba este repositório para o GitHub na branch `main`.
-2. No repositório do GitHub, vá em **Settings → Secrets and variables → Actions** e adicione os dois *Repository secrets*:
+2. Em [netlify.com](https://netlify.com), clique em **Add new site → Import an existing project** e escolha o repositório. O `netlify.toml` já traz o build (`npm run build`) e a pasta `dist`.
+3. Em **Site configuration → Environment variables**, adicione:
    - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
-3. Em **Settings → Pages**, em *Build and deployment → Source*, escolha **GitHub Actions**.
-4. A cada push na `main`, o workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) publica o PWA automaticamente.
+   - `VITE_SUPABASE_ANON_KEY` (use só a chave *anon*, nunca a `service_role`)
+4. Faça o deploy. A cada push na `main`, o Netlify publica o PWA automaticamente.
 
 ### 3. Instalar no celular
-- **Android (Chrome)**: abra o link do GitHub Pages e toque em **Instalar** no banner (ou no menu `⋮ → Instalar aplicativo`).
+- **Android (Chrome)**: abra o link do Netlify e toque em **Instalar** no banner (ou no menu `⋮ → Instalar aplicativo`).
 - **iPhone / iPad (Safari)**: abra o link e toque em **Compartilhar → Adicionar à Tela de Início**.

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Grid3x3, MessageCircle, Trophy, User } from 'lucide-react';
 import { InstallBanner } from './components/InstallBanner';
 import { getPlayerLevel } from './constants/avatars';
@@ -50,6 +50,18 @@ function AppContent({
     return getPlayerLevel(pts);
   }, [scores, playerId]);
 
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
+
   const openChat = () => {
     setTab('chat');
     markChatRead();
@@ -73,6 +85,12 @@ function AppContent({
           <span className="level-chip">Nv.{levelInfo.level}</span>
         </button>
       </header>
+
+      {!online && (
+        <div className="offline-banner" role="status">
+          📴 Sem internet — você pode jogar; ranking e chat sincronizam quando voltar.
+        </div>
+      )}
 
       <InstallBanner />
 

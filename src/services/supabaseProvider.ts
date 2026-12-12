@@ -12,6 +12,25 @@ import {
   type RegisterPlayerInput,
 } from './storageProvider';
 
+const TOKEN_KEY = 'sudoku-familia-token-v1';
+
+function getToken(): string {
+  try {
+    return localStorage.getItem(TOKEN_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function setToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 export function hasSupabaseConfig(): boolean {
   const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
   const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -47,7 +66,18 @@ export class SupabaseDataProvider implements DataProvider {
   constructor() {
     const url = import.meta.env.VITE_SUPABASE_URL as string;
     const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
-    this.client = createClient(url, key);
+    this.client = createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        // Envia o token de sessão em toda requisição; o RLS do banco usa esse header.
+        fetch: (input, init) => {
+          const headers = new Headers(init?.headers);
+          const token = getToken();
+          if (token) headers.set('x-session-token', token);
+          return fetch(input, { ...init, headers });
+        },
+      },
+    });
   }
 
   async registerPlayer(input: RegisterPlayerInput): Promise<PlayerProfile> {
@@ -64,7 +94,28 @@ export class SupabaseDataProvider implements DataProvider {
       p_theme: input.theme,
     });
     if (error) throw new Error(error.message);
-    return mapPlayerRow(data as RpcPlayerRow);
+    return this.startSession(data as RpcPlayerRow & { token?: string });
+  }
+
+  private startSession(row: (RpcPlayerRow & { token?: string }) | null): PlayerProfile {
+    if (!row || !row.id || !row.token) throw new Error('PIN incorreto.');
+    setToken(row.token);
+    return mapPlayerRow(row);
+  }
+
+  async validateSession(): Promise<boolean> {
+    if (!getToken()) return false;
+    const { data, error } = await this.client.rpc('session_valid');
+    if (error) return true; // erro de rede: não desloga o usuário à toa
+    return data === true;
+  }
+
+  async logout(): Promise<void> {
+    try {
+      await this.client.rpc('logout_session');
+    } finally {
+      setToken(null);
+    }
   }
 
   async loginPlayer(input: LoginInput): Promise<PlayerProfile> {
@@ -77,39 +128,19 @@ export class SupabaseDataProvider implements DataProvider {
       p_pin: input.pin.trim(),
     });
     if (error) throw new Error(error.message);
-    return mapPlayerRow(data as RpcPlayerRow);
+    return this.startSession(data as (RpcPlayerRow & { token?: string }) | null);
   }
 
   async listFamilyMembers(familyCode = DEFAULT_FAMILY_CODE): Promise<FamilyMembersResult> {
     const code = normalizeFamilyCode(familyCode) || DEFAULT_FAMILY_CODE;
-
-    const { data: family, error: famErr } = await this.client
-      .from('families')
-      .select('id, code')
-      .eq('code', code)
-      .maybeSingle();
-
-    if (famErr) throw new Error(famErr.message);
-    if (!family) return { familyId: '', familyCode: code, members: [] };
-
-    const { data: players, error: pErr } = await this.client
-      .from('players')
-      .select('id, nickname, avatar, theme')
-      .eq('family_id', family.id)
-      .order('created_at', { ascending: true });
-
-    if (pErr) throw new Error(pErr.message);
-
-    return {
-      familyId: family.id,
-      familyCode: family.code,
-      members: (players ?? []).map((p) => ({
-        id: p.id,
-        nickname: p.nickname,
-        avatar: p.avatar,
-        theme: p.theme as ThemeId,
-      })),
+    const { data, error } = await this.client.rpc('list_family_members', { p_family_code: code });
+    if (error) throw new Error(error.message);
+    const res = data as {
+      familyId: string;
+      familyCode: string;
+      members: { id: string; nickname: string; avatar: string; theme: ThemeId }[];
     };
+    return { familyId: res.familyId, familyCode: res.familyCode, members: res.members ?? [] };
   }
 
   async updateTheme(playerId: string, theme: ThemeId): Promise<void> {
@@ -256,31 +287,22 @@ export class SupabaseDataProvider implements DataProvider {
   }
 
   async toggleReaction(messageId: string, playerId: string, emoji: string): Promise<void> {
+    // o jogador é identificado pela sessão no servidor; playerId é ignorado
+    void playerId;
     const { error } = await this.client.rpc('toggle_chat_reaction', {
       p_message_id: messageId,
-      p_player_id: playerId,
       p_emoji: emoji,
     });
     if (error) throw new Error(error.message);
   }
 
-  subscribeFamily(familyId: string, callbacks: FamilyRealtimeCallbacks): () => void {
-    const channel = this.client
-      .channel(`family-${familyId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'chat_messages', filter: `family_id=eq.${familyId}` },
-        () => callbacks.onMessagesChange()
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'scores', filter: `family_id=eq.${familyId}` },
-        () => callbacks.onScoresChange()
-      )
-      .subscribe();
-
-    return () => {
-      void this.client.removeChannel(channel);
-    };
+  // O Realtime do Supabase não enxerga o token de sessão (RLS), então usa polling leve.
+  subscribeFamily(_familyId: string, callbacks: FamilyRealtimeCallbacks): () => void {
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      callbacks.onMessagesChange();
+      callbacks.onScoresChange();
+    }, 6000);
+    return () => window.clearInterval(id);
   }
 }

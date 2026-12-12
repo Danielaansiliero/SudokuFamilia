@@ -903,3 +903,15 @@ select:focus {
   font-size: 1.02rem;
   white-space: nowrap;
 }
+
+.offline-banner {
+  width: min(94vw, 480px);
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  background: var(--card-alt);
+  border: 1px dashed var(--accent);
+  color: var(--ink);
+}

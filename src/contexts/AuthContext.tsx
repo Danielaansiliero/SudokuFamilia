@@ -44,6 +44,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     applyThemeToDom(player?.theme ?? draftTheme);
   }, [player?.theme, draftTheme]);
 
+  // Ao abrir, confirma que a sessão ainda é válida no servidor
+  useEffect(() => {
+    if (!player || !dataProvider.validateSession) return;
+    let cancelled = false;
+    void dataProvider.validateSession().then((ok) => {
+      if (!ok && !cancelled) {
+        setPlayer(null);
+        localStorage.removeItem(SESSION_KEY);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [player?.id]);
+
   const persistSession = (p: PlayerProfile) => {
     setPlayer(p);
     localStorage.setItem(SESSION_KEY, JSON.stringify(p));
@@ -60,6 +76,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
+    void dataProvider.logout?.();
     setPlayer(null);
     localStorage.removeItem(SESSION_KEY);
   };
