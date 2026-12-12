@@ -17,6 +17,7 @@ interface FamilyDataContextValue {
   scores: ScoreEntry[];
   messages: ChatMessage[];
   unreadCount: number;
+  unreadRanking: number;
   markChatRead: () => void;
   refreshAll: () => Promise<void>;
   submitScore: (
@@ -74,15 +75,53 @@ export function FamilyDataProvider({
     return messages.filter((m) => m.playerId !== player.id && m.createdAt > lastSeenAt).length;
   }, [messages, lastSeenAt, player]);
 
+  // Ranking: novas pontuações de outros jogadores desde a última visita à aba
+  const rankKey = player ? `sudoku-familia-ranking-seen-${player.id}` : '';
+  const [rankSeenAt, setRankSeenAt] = useState('');
+
+  useEffect(() => {
+    setRankSeenAt(rankKey ? localStorage.getItem(rankKey) ?? '' : '');
+  }, [rankKey]);
+
+  const newestScoreAt = useMemo(
+    () => scores.reduce((max, s) => (s.createdAt > max ? s.createdAt : max), ''),
+    [scores]
+  );
+
+  const markRankSeen = useCallback(
+    (at: string) => {
+      if (!rankKey || !at) return;
+      setRankSeenAt((prev) => (at > prev ? at : prev));
+      const prev = localStorage.getItem(rankKey) ?? '';
+      if (at > prev) localStorage.setItem(rankKey, at);
+    },
+    [rankKey]
+  );
+
+  useEffect(() => {
+    if (!rankKey || !newestScoreAt) return;
+    if (!localStorage.getItem(rankKey)) markRankSeen(newestScoreAt);
+  }, [rankKey, newestScoreAt, markRankSeen]);
+
+  useEffect(() => {
+    if (activeTab === 'ranking') markRankSeen(newestScoreAt);
+  }, [activeTab, newestScoreAt, markRankSeen]);
+
+  const unreadRanking = useMemo(() => {
+    if (!player || !rankSeenAt) return 0;
+    return scores.filter((sc) => sc.playerId !== player.id && sc.createdAt > rankSeenAt).length;
+  }, [scores, rankSeenAt, player]);
+
   // Número também no ícone do app instalado (quando o navegador suporta)
   useEffect(() => {
     const nav = navigator as Navigator & {
       setAppBadge?: (n?: number) => Promise<void>;
       clearAppBadge?: () => Promise<void>;
     };
-    if (unreadCount > 0) void nav.setAppBadge?.(unreadCount).catch(() => undefined);
+    const total = unreadCount + unreadRanking;
+    if (total > 0) void nav.setAppBadge?.(total).catch(() => undefined);
     else void nav.clearAppBadge?.().catch(() => undefined);
-  }, [unreadCount]);
+  }, [unreadCount, unreadRanking]);
 
   const loadScores = useCallback(async () => {
     if (!player) {
@@ -208,6 +247,7 @@ export function FamilyDataProvider({
         scores,
         messages,
         unreadCount,
+        unreadRanking,
         markChatRead,
         refreshAll,
         submitScore,

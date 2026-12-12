@@ -41,7 +41,7 @@ function AppContent({
   tab: AppTab;
   setTab: (tab: AppTab) => void;
 }) {
-  const { scores, unreadCount, markChatRead } = useFamilyData();
+  const { scores, unreadCount, unreadRanking, markChatRead } = useFamilyData();
 
   const levelInfo = useMemo(() => {
     const pts = scores
@@ -118,6 +118,11 @@ function AppContent({
           >
             <Trophy size={20} />
             <span>Ranking</span>
+            {unreadRanking > 0 && (
+              <span className="nav-badge" aria-label={`${unreadRanking} novas pontuações`}>
+                {unreadRanking > 9 ? '9+' : unreadRanking}
+              </span>
+            )}
           </button>
           <button
             type="button"
