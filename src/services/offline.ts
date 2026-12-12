@@ -22,7 +22,7 @@ const write = (key: string, value: unknown) => {
 export function isNetworkError(err: unknown): boolean {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
   const msg = err instanceof Error ? err.message : String(err);
-  return /failed to fetch|networkerror|network request failed|load failed|fetch/i.test(msg);
+  return /failed to fetch|networkerror|network request failed|load failed|fetch|sem conexão com o servidor/i.test(msg);
 }
 
 // Cache da última lista conhecida, para mostrar ranking e chat sem internet

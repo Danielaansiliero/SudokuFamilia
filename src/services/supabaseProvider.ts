@@ -31,6 +31,29 @@ function setToken(token: string | null) {
   }
 }
 
+const NETWORK_MSG_RE = /failed to fetch|load failed|networkerror|network request failed/i;
+
+/** Troca a mensagem técnica do navegador por algo que a pessoa entende. */
+function friendly(message: string): string {
+  return NETWORK_MSG_RE.test(message)
+    ? 'Sem conexão com o servidor. Verifique a internet e tente de novo.'
+    : message;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Celulares costumam derrubar conexões "velhas" (app em segundo plano, troca de Wi-Fi
+ * para dados). Refaz até 2 vezes só as chamadas seguras de repetir: leituras e
+ * login/validação. Cadastro, pontuação e chat não são repetidos para não duplicar.
+ */
+function isRetryable(input: RequestInfo | URL, init?: RequestInit): boolean {
+  const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+  if (method === 'GET') return true;
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  return /\/rpc\/(login_family_player|list_family_members|session_valid)/.test(url);
+}
+
 export function hasSupabaseConfig(): boolean {
   const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
   const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -74,7 +97,18 @@ export class SupabaseDataProvider implements DataProvider {
           const headers = new Headers(init?.headers);
           const token = getToken();
           if (token) headers.set('x-session-token', token);
-          return fetch(input, { ...init, headers });
+          const run = () => fetch(input, { ...init, headers });
+          if (!isRetryable(input, init)) return run();
+          return (async () => {
+            for (let attempt = 0; ; attempt++) {
+              try {
+                return await run();
+              } catch (err) {
+                if (attempt >= 2 || (init?.signal && init.signal.aborted)) throw err;
+                await sleep(500 * (attempt + 1));
+              }
+            }
+          })();
         },
       },
     });
@@ -93,7 +127,7 @@ export class SupabaseDataProvider implements DataProvider {
       p_pin: input.pin.trim(),
       p_theme: input.theme,
     });
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(friendly(error.message));
     return this.startSession(data as RpcPlayerRow & { token?: string });
   }
 
@@ -127,14 +161,14 @@ export class SupabaseDataProvider implements DataProvider {
       p_player_id: input.playerId,
       p_pin: input.pin.trim(),
     });
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(friendly(error.message));
     return this.startSession(data as (RpcPlayerRow & { token?: string }) | null);
   }
 
   async listFamilyMembers(familyCode = DEFAULT_FAMILY_CODE): Promise<FamilyMembersResult> {
     const code = normalizeFamilyCode(familyCode) || DEFAULT_FAMILY_CODE;
     const { data, error } = await this.client.rpc('list_family_members', { p_family_code: code });
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(friendly(error.message));
     const res = data as {
       familyId: string;
       familyCode: string;
@@ -148,7 +182,7 @@ export class SupabaseDataProvider implements DataProvider {
       .from('players')
       .update({ theme })
       .eq('id', playerId);
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(friendly(error.message));
   }
 
   async updateAvatar(playerId: string, avatar: string): Promise<void> {
@@ -156,7 +190,7 @@ export class SupabaseDataProvider implements DataProvider {
       .from('players')
       .update({ avatar })
       .eq('id', playerId);
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(friendly(error.message));
   }
 
   async submitScore(score: Omit<ScoreEntry, 'id' | 'createdAt'>): Promise<ScoreEntry> {
@@ -188,10 +222,10 @@ export class SupabaseDataProvider implements DataProvider {
           .eq('mode', 'daily')
           .eq('daily_date', score.dailyDate)
           .single();
-        if (e2 || !existing) throw new Error(error.message);
+        if (e2 || !existing) throw new Error(friendly(error.message));
         return this.mapScore(existing);
       }
-      throw new Error(error.message);
+      throw new Error(friendly(error.message));
     }
     return this.mapScore(data);
   }
@@ -226,7 +260,7 @@ export class SupabaseDataProvider implements DataProvider {
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })
         .range(from, from + PAGE - 1);
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(friendly(error.message));
       rows.push(...(data ?? []));
       if (!data || data.length < PAGE) break;
     }
@@ -241,7 +275,7 @@ export class SupabaseDataProvider implements DataProvider {
       .order('created_at', { ascending: true })
       .limit(100);
 
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(friendly(error.message));
     return (data ?? []).map((row) => ({
       id: row.id,
       familyId: row.family_id,
@@ -272,7 +306,7 @@ export class SupabaseDataProvider implements DataProvider {
       .select('*')
       .single();
 
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(friendly(error.message));
     return {
       id: data.id,
       familyId: data.family_id,
@@ -293,7 +327,7 @@ export class SupabaseDataProvider implements DataProvider {
       p_message_id: messageId,
       p_emoji: emoji,
     });
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(friendly(error.message));
   }
 
   // O Realtime do Supabase não enxerga o token de sessão (RLS), então usa polling leve.
